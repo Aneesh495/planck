@@ -35,7 +35,7 @@
         extern stats_report
 
         section .rodata
-usage:  db "usage: planck <run|asm|disasm|test|bench|version> [file] [--mode functional|ooo] [--stats] [--trace] [--dump-regs]",10,0
+usage:  db "usage: planck <run|asm|disasm|test|bench|version> [file] [--mode functional|ooo] [--stats] [--trace] [--dump-regs] [--max-inst N]",10,0
 ver:    db "planck 0.1.0  RV32IM functional+OoO  no libc",10,0
 banner: db "planck: halt reason=",0
 code_s: db " code=",0
@@ -45,6 +45,7 @@ ok_s:   db "test: not yet linked (build with tests)",10,0
 err_cmd:db "unknown command",0
 err_file:db "missing file",0
 err_mode:db "bad --mode",0
+err_max_inst: db "--max-inst requires a positive decimal integer",0
 
 cmd_run:        db "run",0
 cmd_asm:        db "asm",0
@@ -58,6 +59,7 @@ fl_stats:       db "--stats",0
 fl_trace:       db "--trace",0
 fl_dump:        db "--dump-regs",0
 fl_o:           db "-o",0
+fl_max_inst:    db "--max-inst",0
 mode_fun:       db "functional",0
 mode_ooo:       db "ooo",0
 
@@ -68,6 +70,7 @@ out_len:        resq 1
 g_cpu:          resq 1
 g_file:         resq 1
 g_ofile:        resq 1
+g_max_inst:     resq 1
 g_mode:         resd 1
 g_flags:        resd 1
 g_argc:         resd 1
@@ -165,6 +168,7 @@ parse_flags:
         mov     dword [rel g_flags], 0
         mov     qword [rel g_file], 0
         mov     qword [rel g_ofile], 0
+        mov     qword [rel g_max_inst], 0
 .loop:
         cmp     r12d, [rel g_argc]
         jge     .done
@@ -199,6 +203,12 @@ parse_flags:
         call    str_cmp
         test    eax, eax
         jz      .ofile
+        mov     rax, [rel g_argv]
+        mov     rdi, [rax + rbx*8]
+        lea     rsi, [rel fl_max_inst]
+        call    str_cmp
+        test    eax, eax
+        jz      .max_inst
         ; positional file
         mov     rax, [rel g_argv]
         mov     rax, [rax + rbx*8]
@@ -249,6 +259,37 @@ parse_flags:
         mov     [rel g_ofile], rax
         inc     r12d
         jmp     .loop
+.max_inst:
+        inc     r12d
+        cmp     r12d, [rel g_argc]
+        jge     .bad_max_inst
+        mov     rax, [rel g_argv]
+        mov     rdi, [rax + r12*8]
+        xor     eax, eax
+        mov     ecx, 10
+.digit:
+        movzx   r8d, byte [rdi]
+        test    r8d, r8d
+        jz      .max_inst_done
+        sub     r8d, '0'
+        cmp     r8d, 9
+        ja      .bad_max_inst
+        mul     rcx
+        test    rdx, rdx
+        jnz     .bad_max_inst
+        add     rax, r8
+        jc      .bad_max_inst
+        inc     rdi
+        jmp     .digit
+.max_inst_done:
+        test    rax, rax
+        jz      .bad_max_inst
+        mov     [rel g_max_inst], rax
+        inc     r12d
+        jmp     .loop
+.bad_max_inst:
+        lea     rdi, [rel err_max_inst]
+        call    host_die
 .badmode:
         lea     rdi, [rel err_mode]
         call    host_die
@@ -306,6 +347,11 @@ cmd_run_fn:
         mov     eax, [rel g_flags]
         mov     rcx, [rel g_cpu]
         mov     [rcx + CPU_FLAGS], eax
+        mov     rax, [rel g_max_inst]
+        test    rax, rax
+        jz      .default_cap
+        mov     [rcx + CPU_MAX_INST], rax
+.default_cap:
         ; copy image
         mov     rdi, [rcx + CPU_MEM_BASE]
         mov     rsi, [rsp+16]
