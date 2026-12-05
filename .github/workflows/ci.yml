@@ -16,6 +16,27 @@ jobs:
         run: make
       - name: unit tests
         run: ./bin/planck test
+      - name: instruction limit CLI
+        run: |
+          set -o pipefail
+          for mode in functional ooo; do
+            ./bin/planck run --mode "$mode" --max-inst 1 programs/exit0.s |
+              grep -F 'halt reason=4 code=0 instret=1 '
+          done
+          ./bin/planck run programs/exit0.s --max-inst 18446744073709551615 |
+            grep -F 'halt reason=1 code=0 instret=3 '
+          for value in 0 -1 1x 18446744073709551616; do
+            if output=$(./bin/planck run --max-inst "$value" programs/exit0.s 2>&1); then
+              echo "Unexpected success for instruction limit: $value"
+              exit 1
+            fi
+            grep -F -- '--max-inst requires a positive decimal integer' <<<"$output"
+          done
+          if output=$(./bin/planck run programs/exit0.s --max-inst 2>&1); then
+            echo "Unexpected success with missing instruction limit"
+            exit 1
+          fi
+          grep -F -- '--max-inst requires a positive decimal integer' <<<"$output"
       - name: exit0
         run: ./bin/planck run programs/exit0.s
       - name: fib functional
