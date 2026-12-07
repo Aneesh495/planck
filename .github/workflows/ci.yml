@@ -37,6 +37,20 @@ jobs:
             exit 1
           fi
           grep -F -- '--max-inst requires a positive decimal integer' <<<"$output"
+      - name: assembler output
+        run: |
+          out="$(mktemp -d)"
+          ./bin/planck asm programs/exit0.s -o "$out/exit0.bin"
+          test "$(wc -c < "$out/exit0.bin")" -eq 12
+          ./bin/planck disasm "$out/exit0.bin" | grep -F ecall
+          if ./bin/planck asm programs/exit0.s -o "$out/missing/exit0.bin"; then
+            echo "Unexpected success for a missing destination directory"
+            exit 1
+          fi
+          if ./bin/planck asm programs/exit0.s -o /dev/full; then
+            echo "Unexpected success for a failing write"
+            exit 1
+          fi
       - name: exit0
         run: ./bin/planck run programs/exit0.s
       - name: fib functional
