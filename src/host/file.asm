@@ -21,6 +21,9 @@ err_open:       db "cannot open file",0
 err_size:       db "cannot stat file",0
 err_big:        db "file too large",0
 err_read:       db "short read",0
+err_output:     db "cannot open output file",0
+err_write:      db "cannot write output file",0
+err_close:      db "cannot close output file",0
 
         section .text
 
@@ -103,38 +106,53 @@ PROC host_read_file
         ret
 
 ; int host_write_file(const char *path, const void *buf, uint64 len)
+; Returns 0 on success; report failures through the same CLI path as reads.
 PROC host_write_file
         push    rbx
         push    r12
         push    r13
-        mov     r12, rsi
-        mov     r13, rdx
-        mov     edi, AT_FDCWD
-        ; rdi was path — need path in rsi for openat. redo:
-        ; wait we clobbered. Use stack.
-        ; Actually: on entry rdi=path rsi=buf rdx=len. We saved buf,len. path still rdi.
-        mov     rsi, rdi
+        mov     r12, rsi                ; buffer
+        mov     r13, rdx                ; bytes remaining
+        mov     rsi, rdi                ; pathname is openat's second argument
         mov     edi, AT_FDCWD
         mov     edx, O_WRONLY | O_CREAT | O_TRUNC
         mov     ecx, 0644o
         call    sys_openat
         cmp     rax, -4096
-        ja      .fail
+        ja      .open_failed
         mov     rbx, rax
+.write:
+        test    r13, r13
+        jz      .close
         mov     rdi, rbx
         mov     rsi, r12
         mov     rdx, r13
         call    sys_write
+        cmp     rax, -4                 ; EINTR: no bytes written
+        je      .write
+        test    rax, rax
+        jle     .write_failed
+        add     r12, rax
+        sub     r13, rax
+        jmp     .write
+.close:
         mov     rdi, rbx
         call    sys_close
+        test    rax, rax
+        js      .close_failed
         xor     eax, eax
         pop     r13
         pop     r12
         pop     rbx
         ret
-.fail:
-        mov     eax, -1
-        pop     r13
-        pop     r12
-        pop     rbx
-        ret
+.open_failed:
+        lea     rdi, [rel err_output]
+        jmp     host_die
+.write_failed:
+        mov     rdi, rbx
+        call    sys_close
+        lea     rdi, [rel err_write]
+        jmp     host_die
+.close_failed:
+        lea     rdi, [rel err_close]
+        jmp     host_die
