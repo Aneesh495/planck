@@ -39,6 +39,16 @@ jobs:
           grep -F -- '--max-inst requires a positive decimal integer' <<<"$output"
       - name: assembler output
         run: |
+          if output=$(./bin/planck asm programs/exit0.s -o 2>&1); then
+            echo "Unexpected success for a missing -o value"
+            exit 1
+          fi
+          grep -F -- '-o requires a nonempty output path' <<<"$output"
+          if output=$(./bin/planck asm programs/exit0.s -o "" 2>&1); then
+            echo "Unexpected success for an empty -o value"
+            exit 1
+          fi
+          grep -F -- '-o requires a nonempty output path' <<<"$output"
           out="$(mktemp -d)"
           ./bin/planck asm programs/exit0.s -o "$out/exit0.bin"
           test "$(wc -c < "$out/exit0.bin")" -eq 12
