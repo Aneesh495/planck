@@ -45,6 +45,7 @@ ok_s:   db "test: not yet linked (build with tests)",10,0
 err_cmd:db "unknown command",0
 err_file:db "missing file",0
 err_mode:db "bad --mode",0
+err_ofile: db "-o requires a nonempty output path",0
 err_max_inst: db "--max-inst requires a positive decimal integer",0
 
 cmd_run:        db "run",0
@@ -253,12 +254,19 @@ parse_flags:
         jmp     .loop
 .ofile:
         inc     r12d
+        cmp     r12d, [rel g_argc]
+        jge     .bad_ofile
         mov     rax, [rel g_argv]
         mov     ebx, r12d
         mov     rax, [rax + rbx*8]
+        cmp     byte [rax], 0
+        je      .bad_ofile
         mov     [rel g_ofile], rax
         inc     r12d
         jmp     .loop
+.bad_ofile:
+        lea     rdi, [rel err_ofile]
+        call    host_die
 .max_inst:
         inc     r12d
         cmp     r12d, [rel g_argc]
