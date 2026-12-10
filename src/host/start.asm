@@ -44,6 +44,7 @@ cyc_s:  db " mcycle=",0
 ok_s:   db "test: not yet linked (build with tests)",10,0
 err_cmd:db "unknown command",0
 err_file:db "missing file",0
+err_extra_file: db "expected exactly one input file",0
 err_mode:db "bad --mode",0
 err_ofile: db "-o requires a nonempty output path",0
 err_max_inst: db "--max-inst requires a positive decimal integer",0
@@ -211,11 +212,16 @@ parse_flags:
         test    eax, eax
         jz      .max_inst
         ; positional file
+        cmp     qword [rel g_file], 0
+        jne     .extra_file
         mov     rax, [rel g_argv]
         mov     rax, [rax + rbx*8]
         mov     [rel g_file], rax
         inc     r12d
         jmp     .loop
+.extra_file:
+        lea     rdi, [rel err_extra_file]
+        call    host_die
 .mode:
         inc     r12d
         cmp     r12d, [rel g_argc]
