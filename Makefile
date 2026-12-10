@@ -98,6 +98,12 @@ bin:
 
 test: all
 	./bin/planck test
+	@set -eu; for cmd in run asm disasm; do \
+	  if output=$$(./bin/planck "$$cmd" programs/exit0.s programs/exit0.s 2>&1); then \
+	    printf '%s\n' "Unexpected success for $$cmd with two inputs" >&2; exit 1; \
+	  fi; \
+	  printf '%s\n' "$$output" | grep -F 'expected exactly one input file'; \
+	done
 
 clean:
 	rm -rf obj bin
