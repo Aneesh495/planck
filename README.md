@@ -4,6 +4,8 @@
 
 Zero libc. Zero C. Linux syscalls, NASM, and a microarchitecture you can actually measure.
 
+**Engineering essay:** [How a label became four bytes](https://aneeshkrishna.dev/writing/planck/)
+
 ```
                  Planck microarchitecture  (2-wide Tomasulo + ROB)
   ┌─────────┐   ┌──────────┐   ┌───────────┐   ┌──────────┐   ┌──────────┐
