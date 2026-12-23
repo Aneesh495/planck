@@ -56,6 +56,32 @@ Catalog and how to add one: [`PROGRAMS.md`](PROGRAMS.md). CI (`planck run`) is t
 
 Each program `ecall`s with `a7 = 0`. `a0 = 0` means its own checksum passed. `planck test` covers assembler/ALU/cache units; the programs above are run from GitHub Actions as separate steps.
 
+## Independent branch boundary matrix
+
+On Linux x86-64, after building, run:
+
+```sh
+python3 tests/branch_matrix.py ./bin/planck
+```
+
+The generator exhausts 8 selected 32-bit boundary operands (including zero,
+the signed extrema and neighboring bit patterns), 6 conditional opcodes and
+both forward and backward targets. Python computes each predicate independently
+of Planck, and constructs the expected B-type word for the known target offsets.
+The harness validates 768 encoded branch words and executes the 12 generated
+64-case guests in both modes, from assembly source and the exact verified raw
+image (3,072 conditional outcome checks). It also checks that retired
+instruction counts agree across the four paths, flips the first BEQ into BNE
+as a negative control, rejects truncated raw images, and confirms that trailing
+data bytes are legal.
+
+The raw path (`planck run --raw image.bin`) loads bytes at the normal guest
+reset address without assembling them again. Both execution modes share the
+functional architectural retirement backend, so agreement between modes is
+not evidence of an independent ISA implementation. The independent Python
+predicate and encoding oracles are the correctness checks; this finite matrix
+does not prove arbitrary program correctness or hardware timing accuracy.
+
 ## Cross-check protocol
 
 ```
