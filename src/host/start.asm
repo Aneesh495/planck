@@ -35,7 +35,7 @@
         extern stats_report
 
         section .rodata
-usage:  db "usage: planck <run|asm|disasm|test|bench|version> [file] [--mode functional|ooo] [--stats] [--trace] [--dump-regs] [--max-inst N]",10,0
+usage:  db "usage: planck <run|asm|disasm|test|bench|version> [file] [--mode functional|ooo] [--stats] [--trace] [--dump-regs] [--max-inst N] [--raw]",10,0
 ver:    db "planck 0.1.0  RV32IM functional+OoO  no libc",10,0
 banner: db "planck: halt reason=",0
 code_s: db " code=",0
@@ -48,6 +48,8 @@ err_extra_file: db "expected exactly one input file",0
 err_mode:db "bad --mode",0
 err_ofile: db "-o requires a nonempty output path",0
 err_max_inst: db "--max-inst requires a positive decimal integer",0
+err_raw: db "raw image must contain at least one 32-bit instruction",0
+err_raw_mode: db "--raw is only supported by run",0
 
 cmd_run:        db "run",0
 cmd_asm:        db "asm",0
@@ -62,6 +64,7 @@ fl_trace:       db "--trace",0
 fl_dump:        db "--dump-regs",0
 fl_o:           db "-o",0
 fl_max_inst:    db "--max-inst",0
+fl_raw:         db "--raw",0
 mode_fun:       db "functional",0
 mode_ooo:       db "ooo",0
 
@@ -75,6 +78,7 @@ g_ofile:        resq 1
 g_max_inst:     resq 1
 g_mode:         resd 1
 g_flags:        resd 1
+g_raw:          resd 1
 g_argc:         resd 1
 g_argv:         resq 1
 
@@ -171,6 +175,7 @@ parse_flags:
         mov     qword [rel g_file], 0
         mov     qword [rel g_ofile], 0
         mov     qword [rel g_max_inst], 0
+        mov     dword [rel g_raw], 0
 .loop:
         cmp     r12d, [rel g_argc]
         jge     .done
@@ -211,6 +216,12 @@ parse_flags:
         call    str_cmp
         test    eax, eax
         jz      .max_inst
+        mov     rax, [rel g_argv]
+        mov     rdi, [rax + rbx*8]
+        lea     rsi, [rel fl_raw]
+        call    str_cmp
+        test    eax, eax
+        jz      .raw
         ; positional file
         cmp     qword [rel g_file], 0
         jne     .extra_file
@@ -222,6 +233,10 @@ parse_flags:
 .extra_file:
         lea     rdi, [rel err_extra_file]
         call    host_die
+.raw:
+        mov     dword [rel g_raw], 1
+        inc     r12d
+        jmp     .loop
 .mode:
         inc     r12d
         cmp     r12d, [rel g_argc]
@@ -348,12 +363,27 @@ cmd_run_fn:
         lea     rdx, [rsp+8]            ; len*
         mov     rdi, [rel g_file]
         call    host_read_file
+        cmp     dword [rel g_raw], 0
+        jne     .raw_image
         mov     rdi, [rsp]
         mov     rsi, [rsp+8]
         mov     rdx, [rel g_file]
         lea     rcx, [rsp+16]           ; img**
         lea     r8, [rsp+24]            ; imglen*
         call    asm_compile
+        jmp     .load_image
+.raw_image:
+        mov     rax, [rsp+8]
+        cmp     rax, 4
+        jb      .bad_raw
+        mov     [rsp+24], rax
+        mov     rax, [rsp]
+        mov     [rsp+16], rax
+        jmp     .load_image
+.bad_raw:
+        lea     rdi, [rel err_raw]
+        call    host_die
+.load_image:
         mov     rdi, DEFAULT_MEM_SIZE
         mov     esi, [rel g_mode]
         call    cpu_create
@@ -453,6 +483,11 @@ cmd_run_fn:
 
 cmd_asm_fn:
         call    parse_flags
+        cmp     dword [rel g_raw], 0
+        je      .asm_source
+        lea     rdi, [rel err_raw_mode]
+        call    host_die
+.asm_source:
         mov     rdi, [rel g_file]
         test    rdi, rdi
         jnz     .f
@@ -492,6 +527,11 @@ cmd_asm_fn:
 
 cmd_dis_fn:
         call    parse_flags
+        cmp     dword [rel g_raw], 0
+        je      .dis_source
+        lea     rdi, [rel err_raw_mode]
+        call    host_die
+.dis_source:
         mov     rdi, [rel g_file]
         sub     rsp, 16
         lea     rsi, [rsp]

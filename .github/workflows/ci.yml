@@ -16,6 +16,8 @@ jobs:
         run: make
       - name: unit tests
         run: ./bin/planck test
+      - name: independent branch encoding and execution matrix
+        run: python3 tests/branch_matrix.py ./bin/planck
       - name: instruction limit CLI
         run: |
           set -o pipefail

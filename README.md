@@ -81,6 +81,8 @@ make
 ./bin/planck test
 ./bin/planck run programs/fib.s
 ./bin/planck run --mode ooo --stats programs/matmul.s
+./bin/planck asm programs/branchy.s -o /tmp/branchy.bin
+./bin/planck run --raw /tmp/branchy.bin
 ```
 
 On macOS (Apple Silicon or Intel) you can **assemble and link** an ELF64 binary with Homebrew `nasm` and `x86_64-elf-binutils`. You still need Linux to **run** it (Docker, a VM, or CI): the host ABI is Linux syscalls, not Mach.
@@ -97,7 +99,7 @@ file bin/planck      # ELF 64-bit LSB executable, x86-64
 planck <command> [flags] [file]
 
 commands
-  run       assemble (if .s) and execute a guest
+  run       assemble source and execute a guest, or load a raw RV32 image
   asm       assemble to a raw RV32 image and write it
   disasm    disassemble a guest image
   test      run the assembly test suite
@@ -106,6 +108,8 @@ commands
 
 run flags
   --mode functional|ooo     default functional
+  --raw                     load raw RV32 bytes at the normal reset address
+                            (e.g. from planck asm -o image.bin)
   --mem <bytes>             guest RAM, default 64 MiB
   --trace                   print retired PC + disassembly
   --stats                   print microarchitectural counters
