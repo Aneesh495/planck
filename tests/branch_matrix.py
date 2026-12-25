@@ -27,7 +27,7 @@ OPS = {
     "bltu": (6, lambda a, b: a < b),
     "bgeu": (7, lambda a, b: a >= b),
 }
-HALT = re.compile(r"halt reason=(\d+) code=(-?\d+) instret=(\d+) mcycle=(\d+)")
+HALT = re.compile(r"planck: halt reason=(\d+) code=(-?\d+) instret=(\d+) mcycle=(\d+)")
 
 
 def encode_branch(funct3, offset):
@@ -62,15 +62,49 @@ def invoke(binary, *args):
                           text=True, timeout=20)
 
 
+def halt_statistics(stdout, returncode, expected_code):
+    """Admit exactly one fully formed architectural termination record."""
+    candidates = [line.strip() for line in stdout.splitlines()
+                  if line.strip().startswith("planck: halt")]
+    match = HALT.fullmatch(candidates[0]) if len(candidates) == 1 else None
+    if (returncode != expected_code or match is None
+            or tuple(map(int, match.group(1, 2))) != (1, expected_code)):
+        raise ValueError("missing, ambiguous, or unsuccessful termination")
+    retired, cycles = map(int, match.group(3, 4))
+    if retired <= 0 or cycles <= 0:
+        raise ValueError("empty termination statistics")
+    return retired, cycles
+
+
+def verify_halt_controls():
+    """Permanent transcript controls, then the campaign uses the real engine."""
+    good = "planck: halt reason=1 code=0 instret=5 mcycle=5"
+    if halt_statistics(good + "\n", 0, 0) != (5, 5):
+        raise RuntimeError("valid halt transcript rejected")
+    if halt_statistics(good.replace("code=0", "code=1"), 1, 1) != (5, 5):
+        raise RuntimeError("valid negative-control exit rejected")
+    for bad in ("", good + "\n" + good,
+                good + "\nplanck: halt reason=4 code=0 instret=9 mcycle=9",
+                good + " trailing", "prefix " + good,
+                good.replace("instret=5", "instret=0"),
+                good.replace("mcycle=5", "mcycle=0"),
+                good + "\nplanck: halt malformed"):
+        try:
+            halt_statistics(bad, 0, 0)
+        except ValueError:
+            continue
+        raise RuntimeError(f"accepted invalid halt transcript: {bad!r}")
+    print("Planck halt transcript controls passed")
+
+
 def run_guest(binary, mode, path, *, raw=False, expected_code=0):
     flags = ["--raw"] if raw else []
     result = invoke(binary, "run", "--mode", mode, "--max-inst", "10000", *flags, path)
-    match = HALT.search(result.stdout)
-    if (result.returncode != expected_code or match is None
-            or tuple(map(int, match.group(1, 2))) != (1, expected_code)):
+    try:
+        return halt_statistics(result.stdout, result.returncode, expected_code)
+    except ValueError as error:
         raise RuntimeError(f"{mode}, {path.name}: expected exit {expected_code}; "
-                           f"host={result.returncode}\n{result.stdout}\n{result.stderr}")
-    return tuple(map(int, match.group(3, 4)))
+                           f"host={result.returncode}\n{result.stdout}\n{result.stderr}") from error
 
 
 def require_failure(result, message):
@@ -143,6 +177,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     args = parser.parse_args()
+    verify_halt_controls()
     with tempfile.TemporaryDirectory(prefix="planck-branch-matrix-") as tmp:
         campaign(args.binary.resolve(), Path(tmp))
 
