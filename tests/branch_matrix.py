@@ -112,6 +112,32 @@ def require_failure(result, message):
         raise RuntimeError(f"expected rejection {message!r}: {result.stdout}\n{result.stderr}")
 
 
+def verify_wide_ipc(binary, directory):
+    """Check report arithmetic from the recorded architectural counter values."""
+    # CSR high halves let a short, deterministic guest cover wide counter
+    # arithmetic without billions of simulated instructions.
+    def csr_write(csr):
+        return (csr << 20) | (5 << 15) | (1 << 12) | 0x73  # csrrw x0, csr, t0
+
+    for name, high, cycle_high in (("wide-quotient", 0x10000000, 0x10000000),
+                                   ("saturated-quotient", 0xffffffff, None)):
+        lines = [f"li t0, {signed(high)}", f".word {csr_write(0xb82)}"]
+        if cycle_high is not None:
+            lines.extend((f"li t0, {signed(cycle_high)}", f".word {csr_write(0xb80)}"))
+        lines.extend(("li a0, 0", "li a7, 0", "ecall"))
+        source = directory / (name + ".s")
+        source.write_text("\\n".join(lines) + "\\n", encoding="ascii")
+        result = invoke(binary, "run", "--mode", "functional", "--stats",
+                        "--max-inst", "18446744073709551615", source)
+        retired, cycles = halt_statistics(result.stdout, result.returncode, 0)
+        reported = re.findall(r"(?m)^ipc \\(x1000\\)\\s+(\\d+)\\s*$", result.stdout)
+        expected = min((1 << 64) - 1, retired * 1000 // cycles)
+        if len(reported) != 1 or int(reported[0]) != expected:
+            raise RuntimeError(f"{name}: IPC report {reported}, expected {expected}; "
+                               f"retired={retired} cycles={cycles}")
+        print(f"wide IPC {name}: {retired=} {cycles=} {expected=} passed")
+
+
 def campaign(binary, directory):
     records = []
     first_image = None
@@ -179,6 +205,7 @@ def main():
     args = parser.parse_args()
     verify_halt_controls()
     with tempfile.TemporaryDirectory(prefix="planck-branch-matrix-") as tmp:
+        verify_wide_ipc(args.binary.resolve(), Path(tmp))
         campaign(args.binary.resolve(), Path(tmp))
 
 
