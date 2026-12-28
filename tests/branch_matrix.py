@@ -126,11 +126,11 @@ def verify_wide_ipc(binary, directory):
             lines.extend((f"li t0, {signed(cycle_high)}", f".word {csr_write(0xb80)}"))
         lines.extend(("li a0, 0", "li a7, 0", "ecall"))
         source = directory / (name + ".s")
-        source.write_text("\\n".join(lines) + "\\n", encoding="ascii")
+        source.write_text("\n".join(lines) + "\n", encoding="ascii")
         result = invoke(binary, "run", "--mode", "functional", "--stats",
                         "--max-inst", "18446744073709551615", source)
         retired, cycles = halt_statistics(result.stdout, result.returncode, 0)
-        reported = re.findall(r"(?m)^ipc \\(x1000\\)\\s+(\\d+)\\s*$", result.stdout)
+        reported = re.findall(r"(?m)^ipc \(x1000\)\s+(\d+)\s*$", result.stdout)
         expected = min((1 << 64) - 1, retired * 1000 // cycles)
         if len(reported) != 1 or int(reported[0]) != expected:
             raise RuntimeError(f"{name}: IPC report {reported}, expected {expected}; "
