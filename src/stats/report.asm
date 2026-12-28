@@ -63,8 +63,14 @@ PROC stats_report
         mov     rcx, [rbx + CPU_MCYCLE]
         test    rcx, rcx
         jz      .z
-        xor     edx, edx
+        ; MUL produced the full unsigned 128-bit numerator in RDX:RAX.
+        ; DIV requires high half < divisor; saturate only if the actual
+        ; quotient is larger than the uint64 report representation.
+        cmp     rdx, rcx
+        jae     .sat
         div     rcx
+        jmp     .p
+.sat:   mov     rax, -1
         jmp     .p
 .z:     xor     eax, eax
 .p:
