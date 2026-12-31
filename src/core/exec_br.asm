@@ -7,10 +7,13 @@
 %include "macros.inc"
 %include "cpu.inc"
 %include "rv32.inc"
+%include "stats.inc"
 
         extern cpu_get_x
         extern cpu_set_x
         extern pc_advance
+        extern pred_direction
+        extern pred_train
 
         section .text
 
@@ -26,13 +29,52 @@ cmp_rs:
         cmp     r13d, eax
         ret
 
+ ; Record the actual conditional outcome before advancing the PC.
+ ; rbx = cpu, r12 = decoded branch, edx = taken bit.
+record_conditional:
+        cmp     dword [rbx + CPU_MODE], MODE_OOO
+        jne     .skip
+        mov     rdi, [rbx + CPU_PRED]
+        test    rdi, rdi
+        jz      .skip
+        push    r13
+        mov     r13d, edx
+        mov     esi, [r12 + DEC_PC]
+        call    pred_direction
+        mov     rcx, [rbx + CPU_STATS]
+        test    rcx, rcx
+        jz      .train
+        inc     qword [rcx + ST_BR_LOOK]
+        test    r13d, r13d
+        jz      .compare
+        inc     qword [rcx + ST_BR_TAKEN]
+.compare:
+        cmp     eax, r13d
+        je      .train
+        inc     qword [rcx + ST_BR_MIS]
+.train:
+        mov     rdi, [rbx + CPU_PRED]
+        mov     esi, [r12 + DEC_PC]
+        mov     edx, r13d
+        call    pred_train
+        pop     r13
+.skip:  ret
+
 taken:
+        sub     rsp, 8
+        mov     edx, 1
+        call    record_conditional
+        add     rsp, 8
         mov     eax, [rbx + CPU_PC]
         add     eax, [r12 + DEC_IMM]
         mov     [rbx + CPU_PC], rax
         ret
 
 not_taken:
+        sub     rsp, 8
+        xor     edx, edx
+        call    record_conditional
+        add     rsp, 8
         mov     rdi, rbx
         jmp     pc_advance
 

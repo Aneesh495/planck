@@ -1,6 +1,6 @@
 # Branch prediction
 
-> **Implementation status: this is the intended prediction and recovery design. `pred_train` updates bimodal/gshare history, but the current timing loop does not compare prediction against actual outcome for recovery, and it does not call the BTB/RAS operations. Implemented table primitives do not establish a working speculative fetch path.**
+> **Implementation status: this is the intended prediction and recovery design. The serial timing path now checks each resolved conditional direction against the pre-update tournament prediction, trains chooser/bimodal/gshare and records real misses. A miss adds three modeled cycles; that is not a speculative pipeline flush. BTB/RAS remain standalone structures, not an integrated fetch path.**
 
 Fetch needs a next PC before decode has seen the instruction. Planck's predictor is a textbook tournament: two direction predictors, a chooser, a BTB for targets, a RAS for returns.
 
