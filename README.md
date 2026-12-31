@@ -8,7 +8,7 @@ Zero libc. Zero C. Linux syscalls, NASM, and host and guest counters you can ins
 
 The shipped executable assembles and executes RV32IM programs, either through the functional interpreter or through the experimental `--mode ooo` timing path. That path currently calls the architectural interpreter once per instruction and adds modeled latency; it is **not a cycle-accurate out-of-order simulator**. The 2-wide scheduler, rename/ROB machinery, and detailed cache/prediction topology describe the intended architecture, not demonstrated integrated behavior.
 
-The timing path records cache and branch-related counters. It does not yet schedule independent instructions concurrently, retire a real ROB, account for branch recovery, or recursively access the modeled L2 on L1 misses. Do not interpret its IPC as superscalar throughput.
+The timing path records cache and branch-related counters. It does not yet schedule independent instructions concurrently, retire a real ROB, execute speculative branch recovery, or recursively access the modeled L2 on L1 misses. Do not interpret its IPC as superscalar throughput.
 
 ## Why this exists
 
@@ -24,7 +24,7 @@ A no-libc assembly implementation makes the ISA decoder, assembler, executable r
 | **Functional core** | Spec-faithful interpreter used as the golden model |
 | **Timing model** | Serial architectural execution with additive latency; experimental ROB/rename/RS structures |
 | **Memory model** | Cache/TLB structures and modeled hit/miss latencies; L1 miss timing is not an actual recursive L2 access |
-| **Prediction** | Bimodal/gshare counters and separate experimental tournament/BTB/RAS structures; integrated recovery is not implemented |
+| **Prediction** | Resolved conditional tournament direction, miss counters and additive miss latency; BTB/RAS and speculative recovery are not integrated |
 | **Monitor** | `ecall` ABI for exit/write/sbrk/cycles so guest programs can talk to the host |
 | **Verification** | Self-hosted test binary: ALU, mem, branches, M-ext, assembler, cache, predictor, program suite |
 | **Telemetry** | Per-structure hit/miss/kill counters and an HDR-style latency histogram of host `rdtsc` around the run loop |

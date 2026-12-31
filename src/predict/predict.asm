@@ -13,9 +13,25 @@
         section .text
 
 PROC pred_create
+        push    rbx
         mov     edi, PRED_SIZE
         mov     esi, 64
-        jmp     arena_alloc
+        call    arena_alloc
+        test    rax, rax
+        jz      .done
+        mov     rbx, rax
+        mov     rdi, rbx
+        mov     ecx, PRED_SIZE
+        xor     eax, eax
+        rep stosb
+        ; Both predictors start weak not-taken; chooser weak bimodal.
+        mov     rdi, rbx
+        mov     ecx, PRED_GHR
+        mov     al, 1
+        rep stosb
+        mov     rax, rbx
+.done:  pop     rbx
+        ret
 
 ; index from pc: bits [13:2]
 pred_idx:
@@ -84,6 +100,27 @@ PROC pred_train
         mov     edi, r12d
         call    pred_idx
         mov     ecx, eax
+        ; Compare the two *pre-update* predictions at the old history.
+        mov     r8d, r12d
+        shr     r8d, 2
+        xor     r8d, [rbx + PRED_GHR]
+        and     r8d, 4095
+        movzx   eax, byte [rbx + PRED_BIM + rcx]
+        shr     eax, 1
+        movzx   edx, byte [rbx + PRED_GS + r8]
+        shr     edx, 1
+        cmp     eax, edx
+        je      .train
+        movzx   edi, byte [rbx + PRED_CH + rcx]
+        cmp     edx, r13d               ; gshare correct?
+        jne     .prefer_bim
+        call    sat_inc
+        jmp     .save_choice
+.prefer_bim:
+        call    sat_dec
+.save_choice:
+        mov     [rbx + PRED_CH + rcx], al
+.train:
         movzx   edi, byte [rbx + PRED_BIM + rcx]
         test    r13d, r13d
         jz      .bd

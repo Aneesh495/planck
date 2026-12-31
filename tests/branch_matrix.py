@@ -199,6 +199,53 @@ def campaign(binary, directory):
         print(f"{direction} retired instructions per 64-case guest: {counts}")
 
 
+def verify_tournament(binary, directory):
+    for count in (1, 16, 128, 1024):
+        # Conditional branch to the following instruction (offset +4)
+        # is still taken on even iterations; PC-delta inference is incorrect.
+        source = directory / f"tournament-{count}.s"
+        image = source.with_suffix(".bin")
+        source.write_text(
+            f"li t0, {count}\nloop:\n andi t1, t0, 1\n"
+            " beq t1, x0, following\nfollowing:\n addi t0, t0, -1\n"
+            " bne t0, x0, loop\n li a0, 0\n li a7, 0\n ecall\n",
+            encoding="ascii")
+        assembled = invoke(binary, "asm", source, "-o", image)
+        if assembled.returncode != 0:
+            raise RuntimeError(assembled.stderr)
+        pcs = [0x80000000 + offset for offset in range(0, len(image.read_bytes()), 4)
+               if struct.unpack_from("<I", image.read_bytes(), offset)[0] & 0x7f == 0x63]
+        if len(pcs) != 2:
+            raise RuntimeError("expected precisely two conditional branches")
+        bim, gshare, chooser = [1] * 4096, [1] * 4096, [1] * 4096
+        history = looks = taken = misses = bimodal_misses = 0
+        for remaining in range(count, 0, -1):
+            for pc, outcome in zip(pcs, (remaining % 2 == 0, remaining != 1)):
+                index = (pc >> 2) & 4095
+                slot = index ^ history
+                bp, gp = bim[index] >= 2, gshare[slot] >= 2
+                prediction = gp if chooser[index] >= 2 else bp
+                looks += 1
+                taken += int(outcome)
+                misses += int(prediction != outcome)
+                bimodal_misses += int(bp != outcome)
+                if bp != gp:
+                    chooser[index] = min(3, chooser[index] + 1) if gp == outcome else max(0, chooser[index] - 1)
+                bim[index] = min(3, bim[index] + 1) if outcome else max(0, bim[index] - 1)
+                gshare[slot] = min(3, gshare[slot] + 1) if outcome else max(0, gshare[slot] - 1)
+                history = ((history << 1) | int(outcome)) & 4095
+        result = invoke(binary, "run", "--mode", "ooo", "--raw", "--stats",
+                        "--max-inst", "100000", image)
+        halt_statistics(result.stdout, result.returncode, 0)
+        for name, expected in (("branch predictions", looks), ("branch taken", taken), ("branch misses", misses)):
+            actual = re.findall(r"(?m)^" + name + r"\s+(\d+)\s*$", result.stdout)
+            if actual != [str(expected)]:
+                raise RuntimeError(f"{count=} {name}: {actual}, expected {expected}")
+        print(f"tournament trace {count}: branches={looks}, taken={taken}, misses={misses}, bimodal-only={bimodal_misses}")
+        if count == 1024 and misses >= bimodal_misses:
+            raise RuntimeError("alternating branch fixture did not exercise chooser improvement")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -207,6 +254,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="planck-branch-matrix-") as tmp:
         verify_wide_ipc(args.binary.resolve(), Path(tmp))
         campaign(args.binary.resolve(), Path(tmp))
+        verify_tournament(args.binary.resolve(), Path(tmp))
 
 
 if __name__ == "__main__":

@@ -1,12 +1,7 @@
 ; src/ooo/pipeline.asm
-; OoO front-end plus a precise architectural backend.
-;
-; Architectural state is retired by the functional step so the golden model
-; cannot drift. The structures allocated here (ROB, RS, maps, caches,
-; predictor) are real and are what --stats accounts: every retired insn
-; occupies a ROB slot, pays I$/D$ probe latency, and trains the tournament
-; predictor. Issue width is modeled by packing up to COMMIT_WIDTH retires
-; into one mcycle when there is no I$ miss and no taken branch.
+; Serial experimental timing loop over the architectural interpreter.
+; The predictor records resolved conditional outcomes; a direction miss adds
+; a modeled latency, not a simulated speculative pipeline flush.
 
         bits 64
         default rel
@@ -222,7 +217,12 @@ PROC ooo_run
         lea     rdx, [rel odec]
         call    decode_inst
         add     rsp, 16
-        mov     r13d, [rbx + CPU_PC]
+        xor     r13d, r13d
+        mov     rax, [rbx + CPU_STATS]
+        test    rax, rax
+        jz      .step
+        mov     r13, [rax + ST_BR_MIS]
+.step:
         ; architectural step
         mov     rdi, rbx
         call    interp_step
@@ -252,29 +252,20 @@ PROC ooo_run
         call    cache_probe
         add     r12d, [rel lat_tmp]
 .nod:
-        ; predictor train on branches
+        ; Conditional direction resolution occurs in the architectural branch
+        ; handlers. Keep jump/branch base timing and add a fixed modeled miss
+        ; penalty only when a genuine predictor mismatch occurred.
         mov     edi, [rel odec + DEC_ID]
         call    is_br
         test    eax, eax
         jz      .nbr
-        mov     eax, [rbx + CPU_PC]
-        xor     edx, edx
-        cmp     eax, r13d
-        je      .tr                    ; shouldn't happen
-        add     r13d, 4
-        cmp     eax, r13d
-        setne   dl                      ; taken if pc != old+4
-.tr:
-        mov     rdi, [rbx + CPU_PRED]
-        test    rdi, rdi
-        jz      .nbr
-        mov     esi, r13d
-        sub     esi, 4                  ; restore old pc if we added
-        ; r13 was old pc then we added 4. mess. use odec.pc
-        mov     esi, [rel odec + DEC_PC]
-        call    pred_train
-        ; taken branch: cannot dual-issue
         add     r12d, 1
+        mov     rax, [rbx + CPU_STATS]
+        test    rax, rax
+        jz      .nbr
+        cmp     [rax + ST_BR_MIS], r13
+        je      .nbr
+        add     r12d, 3
 .nbr:
         ; occupy a ROB slot (circular counter)
         mov     rax, [rbx + CPU_OOO]
@@ -285,9 +276,7 @@ PROC ooo_run
         jbe     .nrob
         mov     dword [rax + OOO_COUNT], ROB_CAP
 .nrob:
-        ; mcycle += max(1, lat). Dual issue: if lat==1 and not br, we might
-        ; fold the next insn into this cycle — handled by subtracting 1 when
-        ; the next fetch also hits. Keep it simple: add lat, min 1.
+        ; Serial timing: each instruction pays at least one modeled cycle.
         cmp     r12d, 1
         jae     .add
         mov     r12d, 1
