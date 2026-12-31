@@ -1,5 +1,7 @@
 # Branch prediction
 
+> **Implementation status: this is the intended prediction and recovery design. `pred_train` updates bimodal/gshare history, but the current timing loop does not compare prediction against actual outcome for recovery, and it does not call the BTB/RAS operations. Implemented table primitives do not establish a working speculative fetch path.**
+
 Fetch needs a next PC before decode has seen the instruction. Planck's predictor is a textbook tournament: two direction predictors, a chooser, a BTB for targets, a RAS for returns.
 
 None of this affects the functional core. The OoO core's fetch stage is the only client. Commit-time branch outcomes train the tables. Speculative training is not done; it would require a repair story we did not want on the first core.

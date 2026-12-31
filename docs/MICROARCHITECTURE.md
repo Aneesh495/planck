@@ -1,5 +1,7 @@
 # Microarchitecture
 
+> **Implementation status: this page specifies the intended two-wide microarchitecture, not the current integrated simulator. `ooo_run` calls the functional interpreter once per instruction, increments a bounded occupancy counter and adds latency. Architectural equivalence does not establish out-of-order issue, real retirement, dependency scheduling or recovery.**
+
 Planck's timing model is a 2-wide, in-order-commit, out-of-order-issue machine. The vocabulary is Tomasulo with a reorder buffer: reservation stations snoop a result bus, the ROB is the commit queue, and the register file you can name in assembly is a fiction maintained by a map table.
 
 This document is the invariant list. `src/ooo/*.asm` is the implementation. If they drift, the tests that run the same binary in `--mode functional` and `--mode ooo` are the judge.
