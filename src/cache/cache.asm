@@ -1,5 +1,5 @@
 ; src/cache/cache.asm
-; Set-associative true-LRU cache (ways <= 4) / bit-PLRU (ways==8).
+; Set-associative cache with exact bounded recency ranks for every way.
 
         bits 64
         default rel
@@ -95,14 +95,8 @@ PROC cache_probe
         mov     eax, r12d
         shr     eax, cl
         mov     r8d, eax                ; tag
-        ; scan ways
-        xor     r9d, r9d
+        ; scan ways; r8d retains the requested tag until installation.
         mov     r10d, -1                ; invalid way
-        mov     r11d, -1                ; lru victim (max lru)
-        xor     r12d, r12d              ; maxlru value — wait r12 is pa. save pa
-        mov     esi, r12d               ; pa still r12d
-        ; use stack for pa
-        push    rsi
         xor     r9d, r9d
         mov     edx, -1                 ; victim way
         mov     ecx, -1                 ; victim lru
@@ -160,17 +154,17 @@ PROC cache_probe
         add     eax, edx
         mov     rdi, [rbx + CH_TAGS]
         lea     rdi, [rdi + rax*8]
+        ; An invalid fill moves every valid entry one rank away.
+        ; Replacing a valid entry moves only entries previously more recent.
+        mov     esi, [rbx + CH_WAYS]
         cmp     byte [rdi + TAG_VALID], 1
         jne     .nodirty
+        movzx   esi, word [rdi + TAG_LRU]
         cmp     byte [rdi + TAG_DIRTY], 1
         jne     .nodirty
         inc     qword [rbx + CH_WRITEBACKS]
 .nodirty:
-        pop     rsi                     ; pa
-        mov     eax, esi
-        mov     ecx, [rbx + CH_TAG_SHIFT]
-        shr     eax, cl
-        mov     [rdi + TAG_TAG], eax
+        mov     [rdi + TAG_TAG], r8d
         mov     byte [rdi + TAG_VALID], 1
         mov     byte [rdi + TAG_DIRTY], r13b
         mov     word [rdi + TAG_LRU], 0
@@ -183,12 +177,12 @@ PROC cache_probe
         pop     rbx
         ret
 .hit:
-        pop     rsi
         inc     qword [rbx + CH_HITS]
         test    r13d, r13d
         jz      .nh
         mov     byte [rdi + TAG_DIRTY], 1
 .nh:
+        movzx   esi, word [rdi + TAG_LRU]
         mov     word [rdi + TAG_LRU], 0
         mov     edx, r9d
         call    lru_bump
@@ -205,7 +199,9 @@ PROC cache_probe
         pop     rbx
         ret
 
-; lru_bump: increment LRU of other valid ways in set r15, cache rbx, skip way edx
+; Move accessed way to rank zero. Increment only valid ways formerly more
+; recent than the previous rank (esi); invalid fill uses ways as the threshold.
+; Invariant: valid ranks are exactly 0..(valid_count-1), without overflow.
 lru_bump:
         push    r9
         xor     r9d, r9d
@@ -221,6 +217,9 @@ lru_bump:
         lea     rdi, [rdi + rax*8]
         cmp     byte [rdi + TAG_VALID], 0
         je      .c
+        movzx   eax, word [rdi + TAG_LRU]
+        cmp     eax, esi
+        jae     .c
         inc     word [rdi + TAG_LRU]
 .c:
         inc     r9d
