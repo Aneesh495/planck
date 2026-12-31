@@ -20,6 +20,7 @@ h_cyc:          db "mcycle          ",0
 h_ipc:          db "ipc (x1000)     ",0
 h_l1i:          db "l1i hits/misses ",0
 h_l1d:          db "l1d hits/misses ",0
+h_l1d_wb:       db "l1d writebacks  ",0
 h_l2:           db "l2  hits/misses ",0
 h_br_look:      db "branch predictions ",0
 h_br_taken:     db "branch taken       ",0
@@ -151,6 +152,16 @@ PROC stats_report
         call    io_cstr
         mov     edi, 1
         mov     rsi, [r12 + CH_MISSES]
+        call    io_udec
+        mov     edi, 1
+        call    io_nl
+        mov     edi, 1
+        lea     rsi, [rel h_l1d_wb]
+        call    io_cstr
+        mov     edi, 1
+        mov     rsi, [r12 + CH_WRITEBACKS]
+        xor     edx, edx
+        mov     ecx, 10
         call    io_udec
         mov     edi, 1
         call    io_nl
