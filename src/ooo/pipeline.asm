@@ -26,6 +26,7 @@
         extern interp_step
         extern decode_inst
         extern guest_load_u32
+        extern guest_ok
         extern cpu_get_x
 
         section .bss
@@ -33,6 +34,7 @@
 odec:           resb DEC_SIZEOF
 lat_tmp:        resd 1
 kind_tmp:       resd 1
+addr_tmp:       resd 1
 
         section .text
 
@@ -206,16 +208,69 @@ PROC ooo_run
 .nof:
         mov     r12d, 1
 .got:
-        ; decode for timing class
+        ; Decode and capture the data operand before the architectural
+        ; interpreter can overwrite its base register (rd may equal rs1).
+        mov     dword [rel kind_tmp], -1       ; no data reference
+        mov     dword [rel odec + DEC_ID], ID_ILLEGAL
         sub     rsp, 16
         mov     rdi, rbx
         mov     esi, [rbx + CPU_PC]
+        test    esi, 3
+        jnz     .decode_done
         lea     rdx, [rsp]
         call    guest_load_u32
+        test    eax, eax
+        jnz     .decode_done
         mov     edi, [rsp]
         mov     esi, [rbx + CPU_PC]
         lea     rdx, [rel odec]
         call    decode_inst
+        cmp     dword [rel odec + DEC_ILLEGAL], 0
+        jne     .decode_done
+        mov     edi, [rel odec + DEC_ID]
+        call    is_ld
+        test    eax, eax
+        jnz     .read_ref
+        mov     edi, [rel odec + DEC_ID]
+        call    is_st
+        test    eax, eax
+        jz      .decode_done
+        mov     dword [rel kind_tmp], 1
+        jmp     .capture_ref
+.read_ref:
+        mov     dword [rel kind_tmp], 0
+.capture_ref:
+        mov     rdi, rbx
+        mov     esi, [rel odec + DEC_RS1]
+        call    cpu_get_x
+        add     eax, [rel odec + DEC_IMM]
+        mov     [rel addr_tmp], eax
+        ; Match the interpreter's range check for the complete access.
+        mov     esi, eax
+        mov     edi, [rel odec + DEC_ID]
+        mov     edx, 1
+        cmp     edi, ID_LH
+        je      .half_ref
+        cmp     edi, ID_LHU
+        je      .half_ref
+        cmp     edi, ID_SH
+        je      .half_ref
+        cmp     edi, ID_LW
+        je      .word_ref
+        cmp     edi, ID_SW
+        jne     .check_ref
+.word_ref:
+        mov     edx, 4
+        jmp     .check_ref
+.half_ref:
+        mov     edx, 2
+.check_ref:
+        mov     rdi, rbx
+        call    guest_ok
+        test    eax, eax
+        jnz     .decode_done
+        mov     dword [rel kind_tmp], -1       ; no successful data access
+.decode_done:
         add     rsp, 16
         xor     r13d, r13d
         mov     rax, [rbx + CPU_STATS]
@@ -223,31 +278,16 @@ PROC ooo_run
         jz      .step
         mov     r13, [rax + ST_BR_MIS]
 .step:
-        ; architectural step
         mov     rdi, rbx
         call    interp_step
-        ; D$ if load/store
-        mov     edi, [rel odec + DEC_ID]
-        call    is_ld
-        test    eax, eax
-        jnz     .dcache
-        mov     edi, [rel odec + DEC_ID]
-        call    is_st
-        test    eax, eax
-        jz      .nod
-.dcache:
+        ; Apply the captured address and actual load/store class.
+        mov     edx, [rel kind_tmp]
+        cmp     edx, -1
+        je      .nod
         mov     rdi, [rbx + CPU_L1D]
         test    rdi, rdi
         jz      .nod
-        mov     esi, [rel odec + DEC_RS1]
-        push    rsi
-        mov     rdi, rbx
-        call    cpu_get_x
-        pop     rsi
-        add     eax, [rel odec + DEC_IMM]
-        mov     esi, eax
-        mov     rdi, [rbx + CPU_L1D]
-        mov     edx, 1
+        mov     esi, [rel addr_tmp]
         lea     rcx, [rel lat_tmp]
         call    cache_probe
         add     r12d, [rel lat_tmp]
