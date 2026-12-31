@@ -1,5 +1,7 @@
 # Architecture
 
+> **Implementation status: the functional interpreter is the architectural engine. The `--mode ooo` entry point is currently an experimental serial latency model over that engine, not an integrated two-wide out-of-order core. The scheduler diagrams and resource layout below describe intended architecture.**
+
 Planck is two machines sharing a process.
 
 The **host** is an x86-64 Linux program with no C runtime. `_start` is the real entry. It mmaps one arena, parses argv by walking the stack, and never calls into glibc because glibc is not linked.

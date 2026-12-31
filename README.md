@@ -1,42 +1,18 @@
 # Planck
 
-**A cycle-accurate out-of-order RV32IM core, cache hierarchy, and assembler, written in pure x86-64 assembly.**
+**An RV32IM interpreter, assembler, and experimental timing model written in pure x86-64 assembly.**
 
-Zero libc. Zero C. Linux syscalls, NASM, and a microarchitecture you can actually measure.
+Zero libc. Zero C. Linux syscalls, NASM, and host and guest counters you can inspect.
 
 **Engineering essay:** [How a label became four bytes](https://aneeshkrishna.dev/writing/planck/)
 
-```
-                 Planck microarchitecture  (2-wide Tomasulo + ROB)
-  ┌─────────┐   ┌──────────┐   ┌───────────┐   ┌──────────┐   ┌──────────┐
-  │  I$ L1  │──▶│  Decode  │──▶│  Rename   │──▶│ Issue RS │──▶│    FU    │
-  │ 16 KiB  │   │  2-wide  │   │ 96 phys   │   │ ALU/BR/M │   │ + LSU    │
-  └─────────┘   └──────────┘   └─────┬─────┘   └──────────┘   └────┬─────┘
-       ▲                             │                              │
-       │                        ┌────▼─────┐                        │
-       │                        │ ROB  64  │◀────── writeback ──────┘
-       │                        │ commit×2 │
-       │                        └────┬─────┘
-       │                             │
-  ┌────┴─────┐   ┌──────────┐   ┌────▼─────┐   ┌──────────┐
-  │   BTB    │   │ gshare + │   │   L1D    │──▶│  L2 8-way│──▶ mem 100c
-  │ RAS  16  │   │tournament│   │ 16 KiB   │   │  256 KiB │
-  └──────────┘   └──────────┘   └──────────┘   └──────────┘
-```
+The shipped executable assembles and executes RV32IM programs, either through the functional interpreter or through the experimental `--mode ooo` timing path. That path currently calls the architectural interpreter once per instruction and adds modeled latency; it is **not a cycle-accurate out-of-order simulator**. The 2-wide scheduler, rename/ROB machinery, and detailed cache/prediction topology describe the intended architecture, not demonstrated integrated behavior.
 
-Planck is a host program that **is** a CPU: an x86-64 binary with no C runtime that boots an RV32IM guest, assembles it, runs it through either a functional interpreter or a cycle-accurate superscalar core, and prints IPC, cache miss rates, branch mispredicts, and ROB stall breakdowns.
-
-It exists because the interesting part of a processor is not the ISA cheat-sheet, it is rename, replay, store forwarding, and the days you lose to a cache-line-sized bug.
+The timing path records cache and branch-related counters. It does not yet schedule independent instructions concurrently, retire a real ROB, account for branch recovery, or recursively access the modeled L2 on L1 misses. Do not interpret its IPC as superscalar throughput.
 
 ## Why this exists
 
-Most “I wrote a CPU” projects are Verilog on an FPGA, or a C interpreter with a pipeline cartoon. Planck is the other axis:
-
-- The **simulator is assembly**, so the host has no hidden allocator, no libc buffering, no surprise syscalls on the hot path.
-- The **guest is RISC-V**, so every instruction, CSR, and trap has a spec you can disagree with in public.
-- The **timing model is a real OoO core**, not “add 1 to a cycle counter per instruction.”
-
-If you hire for compilers, CPU, kernel, HFT FPGA, or performance engineering, this is the artifact I want on the table: data layouts, invariants, and cycle counters, not a framework.
+A no-libc assembly implementation makes the ISA decoder, assembler, executable representation and host ABI inspectable without a C runtime. The experimental microarchitecture is a separate engineering goal, evaluated against the functional core.
 
 ## What it does
 
@@ -46,9 +22,9 @@ If you hire for compilers, CPU, kernel, HFT FPGA, or performance engineering, th
 | **Assembler** | Two-pass RV32 assembler with pseudos (`li`, `call`, `ret`, `beqz`, …), locals, `.word`/`.ascii` |
 | **Disassembler** | Round-trip capable dump of guest memory |
 | **Functional core** | Spec-faithful interpreter used as the golden model |
-| **OoO core** | 2-wide fetch/decode/issue/commit, 64-entry ROB, 96 physical regs, distributed RS, load-store unit with forwarding |
-| **Memory system** | Virtually-indexed L1I/L1D, inclusive L2, 32-entry TLB, parameterized miss penalties |
-| **Prediction** | Bimodal + gshare + tournament, BTB, return-address stack |
+| **Timing model** | Serial architectural execution with additive latency; experimental ROB/rename/RS structures |
+| **Memory model** | Cache/TLB structures and modeled hit/miss latencies; L1 miss timing is not an actual recursive L2 access |
+| **Prediction** | Bimodal/gshare counters and separate experimental tournament/BTB/RAS structures; integrated recovery is not implemented |
 | **Monitor** | `ecall` ABI for exit/write/sbrk/cycles so guest programs can talk to the host |
 | **Verification** | Self-hosted test binary: ALU, mem, branches, M-ext, assembler, cache, predictor, program suite |
 | **Telemetry** | Per-structure hit/miss/kill counters and an HDR-style latency histogram of host `rdtsc` around the run loop |
@@ -64,13 +40,13 @@ docker build --platform linux/amd64 -t planck .
 # functional run of an in-tree program
 docker run --rm --platform linux/amd64 planck run /opt/planck/programs/fib.s
 
-# cycle-accurate out-of-order run with a stats dump
+# experimental timing run with a stats dump
 docker run --rm --platform linux/amd64 planck run --mode ooo --stats /opt/planck/programs/matmul.s
 
 # in-tree verification
 docker run --rm --platform linux/amd64 planck test
 
-# host-side microbench of the interpreter and the OoO model
+# host-side microbench of the interpreter and timing model
 docker run --rm --platform linux/amd64 planck bench
 ```
 
@@ -103,7 +79,7 @@ commands
   asm       assemble to a raw RV32 image and write it
   disasm    disassemble a guest image
   test      run the assembly test suite
-  bench     interpreter vs OoO host-cycle comparison
+  bench     interpreter vs experimental timing host-cycle comparison
   version   print build identity
 
 run flags
@@ -129,7 +105,7 @@ flowchart LR
     CLI[CLI / loader]
     ASM[Two-pass assembler]
     FUN[Functional interpreter]
-    OOO[OoO timing model]
+    OOO[Experimental serial timing model]
     SYS[syscall layer]
     CLI --> ASM --> FUN
     ASM --> OOO
@@ -152,7 +128,7 @@ flowchart LR
   FUN --> MON
 ```
 
-Deeper diagrams and invariants live in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The ISA contract is [`docs/ISA.md`](docs/ISA.md). Bit packing is [`docs/ENCODING.md`](docs/ENCODING.md). The OoO pipeline is [`docs/MICROARCHITECTURE.md`](docs/MICROARCHITECTURE.md). The memory system is [`docs/MEMORY.md`](docs/MEMORY.md). The assembler grammar is [`docs/ASSEMBLER.md`](docs/ASSEMBLER.md). Guest programs are [`docs/PROGRAMS.md`](docs/PROGRAMS.md).
+Deeper diagrams and invariants live in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The ISA contract is [`docs/ISA.md`](docs/ISA.md). Bit packing is [`docs/ENCODING.md`](docs/ENCODING.md). The intended microarchitectural design is [`docs/MICROARCHITECTURE.md`](docs/MICROARCHITECTURE.md), and the memory-system design is [`docs/MEMORY.md`](docs/MEMORY.md); these describe targets beyond the integrated timing path. The assembler grammar is [`docs/ASSEMBLER.md`](docs/ASSEMBLER.md). Guest programs are [`docs/PROGRAMS.md`](docs/PROGRAMS.md).
 
 ## Module map
 
@@ -172,11 +148,11 @@ programs/      guest RISC-V: fib, fact, memcpy, isort, matmul, crc32, …
 tests/         assembly unit + integration tests
 ```
 
-Every file is NASM. The test binary is assembly. The guest programs are RISC-V assembly assembled by Planck itself.
+The native engine and assembly test binary are NASM; ancillary verification scripts use other languages. The guest programs are RISC-V assembly assembled by Planck itself.
 
 ## Performance model (what `--stats` means)
 
-The OoO core is **not** a Verilog RTL dump. It is an event-driven model of a 2-wide machine with explicit latencies:
+The table below records design constants, not an integrated measurement of a 2-wide pipeline. The current timing path is serial, and several structures are experimental or exercised only separately:
 
 | Resource | Default |
 |---|---|
@@ -196,15 +172,15 @@ The OoO core is **not** a Verilog RTL dump. It is an event-driven model of a 2-w
 | BTB | 128 entries |
 | RAS | 16 |
 
-IPC is `minstret / mcycle` as the core counted it, not as the host wall clock saw it. Host `rdtsc` is reported separately so you can see how expensive the *model* is, which is a different (and also interesting) number.
+IPC is `minstret / mcycle` using the modeled counters, not host throughput; the serial timing path does not demonstrate IPC above one. Host `rdtsc` is reported separately so you can see how expensive the *model* is, which is a different (and also interesting) number.
 
 ## Design constraints I actually kept
 
 1. **No libc.** `write`, `read`, `openat`, `close`, `mmap`, `munmap`, `clock_gettime`, `exit`. That is the host ABI.
 2. **No allocation after `cpu_init`.** If a structure is on the run path, it was carved from the arena.
 3. **Integer guest.** RV32IM only. No IEEE-754 in the core. Fixed-width prices of a different kind.
-4. **Functional core is the spec.** If OoO and functional disagree on a retired register or store, that is a simulator bug, and tests treat it as one.
-5. **x0 is never renamed to a writable physical register.** The oldest trick in the book, still easy to get wrong.
+4. **Functional core is the architectural reference.** Timing-mode register and memory outcomes must agree with functional execution; that does not validate a superscalar schedule.
+5. **x0 is immutable in the architectural core.** The rename-table invariant remains part of the intended timing architecture.
 
 ## Documentation
 
@@ -243,12 +219,12 @@ make lines      # count instruction and source lines
 
 If you only open a handful of files, make them:
 
-1. `src/ooo/pipeline.asm`, one cycle of the machine, in order, with the stall reasons.
-2. `src/ooo/fu.asm`, combinational ALU/branch/M eval used by the timing model.
+1. `src/ooo/pipeline.asm`, the serial timing loop and modeled counter updates.
+2. `src/ooo/fu.asm`, the experimental ALU/branch/M functional units.
 3. `src/asm/compile.asm`, two-pass parse/encode, BSS operand stash, pseudo expansions.
 4. `src/asm/tables.asm`, the ISA as a mnemonic table, not a switch-statement novel.
 
-Then `docs/MICROARCHITECTURE.md` for the invariants those files are supposed to keep.
+Then `docs/MICROARCHITECTURE.md` for the intended architecture and its invariants.
 
 ## License
 

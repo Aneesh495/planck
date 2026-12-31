@@ -1,5 +1,7 @@
 # Memory system
 
+> **Implementation status: this is the target memory hierarchy. The current `cache_probe` charges a fixed L2 latency for L1 misses without a recursive L2 probe, and dirty evictions count writebacks without carrying them through the hierarchy. Inclusion, full lower-level traffic and the resulting timing are not yet established by end-to-end tests.**
+
 Planck's memory system is a three-level hierarchy in front of a single DRAM latency, plus a TLB that currently caches identity translations. It is a **timing** structure first. Functional mode bypasses it and hits the mmap region directly, so the golden model cannot be wrong because of a cache bug. OoO mode cannot.
 
 ## Geometry

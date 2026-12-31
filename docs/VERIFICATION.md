@@ -1,5 +1,7 @@
 # Verification
 
+> **Verification boundary: functional/timing architectural agreement and individual structure tests do not demonstrate two-wide issue or actual out-of-order retirement. Counters manufactured by writing CSRs are arithmetic checks, not measurements of real superscalar throughput.**
+
 Planck has two cores and one spec. The spec is the functional interpreter plus [`ISA.md`](ISA.md). Everything else is guilty until it matches.
 
 ## Layers
