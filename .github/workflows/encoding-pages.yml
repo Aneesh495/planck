@@ -25,7 +25,7 @@ jobs:
           npx playwright install --with-deps chromium
           python3 -m http.server 8039 --bind 127.0.0.1 --directory build-encoding &
           node pages-encoding/check.mjs
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: build-encoding
       - uses: actions/upload-artifact@v4
